@@ -1,13 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: Even Maps Kakao route and static map relay
 
-Parameters:
-  TrustedPrincipalArn:
-    Type: String
-    Description: IAM user or role ARN in your account that issues the app's temporary invoke credentials
-    AllowedPattern: '^arn:aws:iam::[0-9]{12}:(user|role)/[A-Za-z0-9_+=,.@/-]+$'
-    ConstraintDescription: Use the IAM ARN of a user or role within this account.
-
 Resources:
   RelayExecutionRole:
     Type: AWS::IAM::Role
@@ -41,22 +34,9 @@ Resources:
       TargetFunctionArn:
         Fn::GetAtt: [RelayFunction, Arn]
 
-  InvokeRole:
-    Type: AWS::IAM::Role
+  InvokeUser:
+    Type: AWS::IAM::User
     Properties:
-      MaxSessionDuration: 3600
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Action: sts:AssumeRole
-            Principal:
-              AWS:
-                Ref: TrustedPrincipalArn
-            Condition:
-              StringEquals:
-                'aws:PrincipalAccount':
-                  Ref: AWS::AccountId
       Policies:
         - PolicyName: InvokeEvenMaps
           PolicyDocument:
@@ -68,7 +48,12 @@ Resources:
                   Fn::GetAtt: [RelayFunction, Arn]
 
 Outputs:
-  InvokeRoleArn:
-    Description: Issue temporary app credentials from AWS CloudShell using this role.
+  FunctionArn:
+    Description: Copy this Lambda function ARN into the Even Maps app.
     Value:
-      Fn::GetAtt: [InvokeRole, Arn]
+      Fn::GetAtt: [RelayFunction, Arn]
+
+  InvokeUserName:
+    Description: Find this IAM user in the IAM console to create the app access key.
+    Value:
+      Ref: InvokeUser

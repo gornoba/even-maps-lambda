@@ -163,6 +163,28 @@ test('카카오 오류와 시간 초과를 구분하고 키를 응답에 넣지 
   assert.equal((await handler(post(mapPath, mapInput))).statusCode, 502)
 })
 
+test('배포용 YAML은 입력값 없이 함수 하나를 호출하는 IAM 사용자를 만들 수 있다', async () => {
+  const template = parse(await readFile(new URL('../dist/even-maps-lambda.yaml', import.meta.url), 'utf8'))
+  const resources = template.Resources
+  assert.equal(template.Parameters, undefined, '스택을 생성할 때 CloudShell 암호나 사용자 ARN을 요구하면 안 된다')
+  assert.equal(resources.InvokeRole, undefined)
+  const user = resources.InvokeUser
+  assert.equal(user.Type, 'AWS::IAM::User')
+  assert.deepEqual(user.Properties, { Policies: [{
+    PolicyName: 'InvokeEvenMaps',
+    PolicyDocument: {
+      Version: '2012-10-17',
+      Statement: [{
+        Effect: 'Allow', Action: 'lambda:InvokeFunction', Resource: { 'Fn::GetAtt': ['RelayFunction', 'Arn'] },
+      }],
+    },
+  }] })
+  assert.equal(Object.values(resources).some(resource => resource.Type === 'AWS::IAM::AccessKey'), false)
+  assert.deepEqual(Object.keys(template.Outputs).sort(), ['FunctionArn', 'InvokeUserName'])
+  assert.deepEqual(template.Outputs.FunctionArn.Value, { 'Fn::GetAtt': ['RelayFunction', 'Arn'] })
+  assert.deepEqual(template.Outputs.InvokeUserName.Value, { Ref: 'InvokeUser' })
+})
+
 test('배포용 YAML의 번들이 로컬 HTTP에서 연결 확인, 경로, 지도를 제공한다', { timeout: 5000 }, async (t) => {
   const template = parse(await readFile(new URL('../dist/even-maps-lambda.yaml', import.meta.url), 'utf8'))
   const resources = template.Resources
@@ -174,16 +196,6 @@ test('배포용 YAML의 번들이 로컬 HTTP에서 연결 확인, 경로, 지�
   assert.equal(resources.RelayFunctionUrl.Properties.Cors, undefined)
   assert.equal(Object.values(resources).some(resource =>
     resource.Type === 'AWS::Lambda::Permission' && resource.Properties.Principal === '*'), false)
-  const role = resources.InvokeRole.Properties
-  const trust = role.AssumeRolePolicyDocument.Statement[0]
-  assert.deepEqual(trust.Principal.AWS, { Ref: 'TrustedPrincipalArn' })
-  assert.deepEqual(trust.Condition.StringEquals['aws:PrincipalAccount'], { Ref: 'AWS::AccountId' })
-  assert.equal(role.MaxSessionDuration, 3600)
-  assert.deepEqual(role.Policies[0].PolicyDocument.Statement, [{
-    Effect: 'Allow', Action: 'lambda:InvokeFunction', Resource: { 'Fn::GetAtt': ['RelayFunction', 'Arn'] },
-  }])
-  assert.deepEqual(template.Outputs.InvokeRoleArn.Value['Fn::GetAtt'], ['InvokeRole', 'Arn'])
-
   const temporaryDirectory = await mkdtemp(join(tmpdir(), 'even-maps-lambda-test-'))
   t.after(() => rm(temporaryDirectory, { recursive: true, force: true }))
   const bundlePath = join(temporaryDirectory, 'index.js')
