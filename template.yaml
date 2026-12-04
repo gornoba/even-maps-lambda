@@ -1,0 +1,61 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Even Maps Kakao route and static map relay
+
+Resources:
+  RelayExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - Fn::Sub: arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  RelayFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: nodejs24.x
+      Handler: index.handler
+      Timeout: 15
+      Role:
+        Fn::GetAtt: [RelayExecutionRole, Arn]
+      Code:
+        ZipFile: |
+          __INLINE_LAMBDA_CODE__
+
+  RelayFunctionUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      AuthType: NONE
+      TargetFunctionArn:
+        Fn::GetAtt: [RelayFunction, Arn]
+
+  PublicFunctionUrlPermission:
+    Type: AWS::Lambda::Permission
+    DependsOn: RelayFunctionUrl
+    Properties:
+      Action: lambda:InvokeFunctionUrl
+      FunctionName:
+        Ref: RelayFunction
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  PublicInvokeViaUrlPermission:
+    Type: AWS::Lambda::Permission
+    DependsOn: RelayFunctionUrl
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: RelayFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  FunctionUrl:
+    Description: Copy this URL to the Even Maps app once it is allowed by the app.
+    Value:
+      Fn::GetAtt: [RelayFunctionUrl, FunctionUrl]
