@@ -170,11 +170,19 @@ test('배포용 YAML의 번들이 로컬 HTTP에서 연결 확인, 경로, 지�
   assert.equal(functionProperties.Runtime, 'nodejs24.x')
   assert.equal(functionProperties.Handler, 'index.handler')
   assert.equal(functionProperties.Environment, undefined)
-  assert.equal(resources.RelayFunctionUrl.Properties.AuthType, 'NONE')
+  assert.equal(resources.RelayFunctionUrl.Properties.AuthType, 'AWS_IAM', '새 배포는 IAM 인증을 사용해야 한다')
   assert.equal(resources.RelayFunctionUrl.Properties.Cors, undefined)
-  assert.equal(resources.PublicFunctionUrlPermission.Properties.FunctionUrlAuthType, 'NONE')
-  assert.equal(resources.PublicInvokeViaUrlPermission.Properties.InvokedViaFunctionUrl, true)
-  assert.deepEqual(template.Outputs.FunctionUrl.Value['Fn::GetAtt'], ['RelayFunctionUrl', 'FunctionUrl'])
+  assert.equal(Object.values(resources).some(resource =>
+    resource.Type === 'AWS::Lambda::Permission' && resource.Properties.Principal === '*'), false)
+  const role = resources.InvokeRole.Properties
+  const trust = role.AssumeRolePolicyDocument.Statement[0]
+  assert.deepEqual(trust.Principal.AWS, { Ref: 'TrustedPrincipalArn' })
+  assert.deepEqual(trust.Condition.StringEquals['aws:PrincipalAccount'], { Ref: 'AWS::AccountId' })
+  assert.equal(role.MaxSessionDuration, 3600)
+  assert.deepEqual(role.Policies[0].PolicyDocument.Statement, [{
+    Effect: 'Allow', Action: 'lambda:InvokeFunction', Resource: { 'Fn::GetAtt': ['RelayFunction', 'Arn'] },
+  }])
+  assert.deepEqual(template.Outputs.InvokeRoleArn.Value['Fn::GetAtt'], ['InvokeRole', 'Arn'])
 
   const temporaryDirectory = await mkdtemp(join(tmpdir(), 'even-maps-lambda-test-'))
   t.after(() => rm(temporaryDirectory, { recursive: true, force: true }))

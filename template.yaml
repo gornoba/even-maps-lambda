@@ -1,6 +1,13 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: Even Maps Kakao route and static map relay
 
+Parameters:
+  TrustedPrincipalArn:
+    Type: String
+    Description: IAM user or role ARN in your account that issues the app's temporary invoke credentials
+    AllowedPattern: '^arn:aws:iam::[0-9]{12}:(user|role)/[A-Za-z0-9_+=,.@/-]+$'
+    ConstraintDescription: Use the IAM ARN of a user or role within this account.
+
 Resources:
   RelayExecutionRole:
     Type: AWS::IAM::Role
@@ -30,32 +37,38 @@ Resources:
   RelayFunctionUrl:
     Type: AWS::Lambda::Url
     Properties:
-      AuthType: NONE
+      AuthType: AWS_IAM
       TargetFunctionArn:
         Fn::GetAtt: [RelayFunction, Arn]
 
-  PublicFunctionUrlPermission:
-    Type: AWS::Lambda::Permission
-    DependsOn: RelayFunctionUrl
+  InvokeRole:
+    Type: AWS::IAM::Role
     Properties:
-      Action: lambda:InvokeFunctionUrl
-      FunctionName:
-        Ref: RelayFunction
-      Principal: '*'
-      FunctionUrlAuthType: NONE
-
-  PublicInvokeViaUrlPermission:
-    Type: AWS::Lambda::Permission
-    DependsOn: RelayFunctionUrl
-    Properties:
-      Action: lambda:InvokeFunction
-      FunctionName:
-        Ref: RelayFunction
-      Principal: '*'
-      InvokedViaFunctionUrl: true
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal:
+              AWS:
+                Ref: TrustedPrincipalArn
+            Condition:
+              StringEquals:
+                'aws:PrincipalAccount':
+                  Ref: AWS::AccountId
+      Policies:
+        - PolicyName: InvokeEvenMaps
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource:
+                  Fn::GetAtt: [RelayFunction, Arn]
 
 Outputs:
-  FunctionUrl:
-    Description: Copy this URL to the Even Maps app once it is allowed by the app.
+  InvokeRoleArn:
+    Description: Issue temporary app credentials from AWS CloudShell using this role.
     Value:
-      Fn::GetAtt: [RelayFunctionUrl, FunctionUrl]
+      Fn::GetAtt: [InvokeRole, Arn]
